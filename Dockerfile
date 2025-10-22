@@ -59,11 +59,15 @@ RUN mkdir ${TEMP_DIR} \
   && git clone https://github.com/GRIDAPPSD/topology-processor -b main gridappsd-topology-background-service\
   && cd gridappsd-topology-background-service/ \
   && mkdir -p /gridappsd/services/gridappsd-topology-background-service \
-  && rm .git -rf \ 
+  && rm .git -rf \
   && cp -r * /gridappsd/services/gridappsd-topology-background-service \
   && cp /gridappsd/services/gridappsd-topology-background-service/topo_background.config /gridappsd/services/ \
   && cd \
-  && rm -rf ${TEMP_DIR}
+  && rm -rf ${TEMP_DIR} \
+  # Ensure topology service uses correct BlazegraphConnection call (no extra arg)
+  && if [ -f /gridappsd/services/gridappsd-topology-background-service/topo_background_service.py ]; then \
+       sed -i "s/BlazegraphConnection(params)/BlazegraphConnection()/g" /gridappsd/services/gridappsd-topology-background-service/topo_background_service.py || true; \
+     fi
 
 # Get the gridappsd-toolbox from the proper repository
 RUN mkdir ${TEMP_DIR} \
@@ -126,6 +130,22 @@ RUN pip install --pre -r /gridappsd/requirements.txt && \
   pip install -r /gridappsd/services/fncsgossbridge/requirements.txt && \
   rm -rf /root/.cache/pip/wheels
 
+# Rebuild pydnp3 from source to match the system's libstdc++ version
+# This avoids GLIBCXX version mismatch errors
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends build-essential cmake git && \
+    pip uninstall -y pydnp3 || true && \
+    (pip install --no-binary :all: pydnp3 || \
+     echo "WARNING: pydnp3 build failed, dnp3 service may not work" >&2) && \
+    apt-get remove -y build-essential cmake git && \
+    apt-get autoremove -y && \
+    rm -rf /var/lib/apt/lists/* /root/.cache/pip/wheels
+
+# Set environment variables required by services
+ENV CIMG_CIM_PROFILE=rc4_2021
+ENV CIMGRAPH_DEFAULT_NAMESPACE=http://iec.ch/TC57/CIM100#
+ENV CIMG_URL=http://localhost:8889/bigdata/namespace/kb/sparql
+
 # Should match what is in conf/pnnl.goss.core.server.cfg and
 # conf/pnnl.goss.core.client.cfg
 EXPOSE 61616 61613 61614 8000-9000
@@ -140,7 +160,11 @@ RUN useradd -m gridappsd \
     && echo "[client]\nuser=gridappsd\npassword=gridappsd1234\ndatabase=gridappsd\nhost=mysql" > /home/gridappsd/.my.cnf \
     && chown gridappsd:gridappsd /home/gridappsd/.my.cnf \
     && mkdir /gridappsd/log \
-    && chown gridappsd:gridappsd /gridappsd/log
+    && chown gridappsd:gridappsd /gridappsd/log \
+    # Ensure gridappsd can write files at /gridappsd (this fixes PermissionError for compute_req_log.txt)
+    && chown -R gridappsd:gridappsd /gridappsd \
+    && touch /gridappsd/compute_req_log.txt \
+    && chown gridappsd:gridappsd /gridappsd/compute_req_log.txt
 
 USER gridappsd
 

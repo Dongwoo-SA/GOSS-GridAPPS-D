@@ -187,9 +187,12 @@ public class ProcessNewSimulationRequest {
 
 			int numFederates = 2;
 			String simulator = simRequest.getSimulation_config().getSimulator();
+			logManager.info(ProcessStatus.RUNNING, simulationId,"Using simulator: " + simulator);
+
 			//generate config files for requested simulator
 			//if requested simulator is opendss
-			if(simulator.equalsIgnoreCase(DSSAllConfigurationHandler.CONFIGTARGET)){
+			if(simulator != null && simulator.equalsIgnoreCase(DSSAllConfigurationHandler.CONFIGTARGET)){
+				logManager.info(ProcessStatus.RUNNING, simulationId,"Configuring for OpenDSS simulator");
 				Properties simulationParams = generateSimulationParameters(simRequest);
 				simulationParams.put(DSSAllConfigurationHandler.SIMULATIONID, simulationId);
 				simulationParams.put(DSSAllConfigurationHandler.DIRECTORY, tempDataPathDir.getAbsolutePath());
@@ -198,29 +201,31 @@ public class ProcessNewSimulationRequest {
 				}
 				configurationManager.generateConfiguration(DSSAllConfigurationHandler.TYPENAME, simulationParams, new PrintWriter(new StringWriter()), simulationId, username);
 			}
-			else if(simulator.equalsIgnoreCase(OchreAllConfigurationHandler.TYPENAME)){
+			else if(simulator != null && simulator.equalsIgnoreCase("OCHRE")){
+				logManager.info(ProcessStatus.RUNNING, simulationId,"Configuring for OCHRE simulator");
 				Properties simulationParams = generateSimulationParameters(simRequest);
 				simulationParams.put(DSSAllConfigurationHandler.SIMULATIONID, simulationId);
 				simulationParams.put(DSSAllConfigurationHandler.DIRECTORY, tempDataPathDir.getAbsolutePath());
 				
-				if(simRequest.simulation_config.model_creation_config.separated_loads_file!=null){
+				if(simRequest.simulation_config.model_creation_config != null &&
+				   simRequest.simulation_config.model_creation_config.separated_loads_file != null &&
+				   !simRequest.simulation_config.model_creation_config.separated_loads_file.trim().isEmpty()){
 					numFederates = getSeparatedLoadNames(simRequest.simulation_config.model_creation_config.separated_loads_file).size()+2;
 					simulationParams.put(GLDAllConfigurationHandler.SEPARATED_LOADS_FILE, simRequest.simulation_config.model_creation_config.separated_loads_file);
 				}
 				else{
-					logManager.error(ProcessStatus.ERROR,simulationId,"No "+GLDAllConfigurationHandler.SEPARATED_LOADS_FILE+" parameter provided");
-					throw new Exception("Missing parameter "+GLDAllConfigurationHandler.SEPARATED_LOADS_FILE);
+					logManager.error(ProcessStatus.ERROR,simulationId,"OCHRE simulator requires "+GLDAllConfigurationHandler.SEPARATED_LOADS_FILE+" parameter");
+					throw new Exception("Missing parameter "+GLDAllConfigurationHandler.SEPARATED_LOADS_FILE+" for OCHRE simulator");
 				}
-				
-				
-				
+
 				if(gldInterface!=null){
 					simulationParams.put(GridAppsDConstants.GRIDLABD_INTERFACE, gldInterface);
 				}
 				configurationManager.generateConfiguration(GLDAllConfigurationHandler.TYPENAME, simulationParams, new PrintWriter(new StringWriter()), simulationId, username);
 				configurationManager.generateConfiguration(OchreAllConfigurationHandler.TYPENAME, simulationParams, new PrintWriter(new StringWriter()), simulationId, username);
 			}
-			else { //otherwise use gridlabd
+			else { //otherwise use gridlabd (default)
+				logManager.info(ProcessStatus.RUNNING, simulationId,"Configuring for GridLAB-D simulator (default)");
 				Properties simulationParams = generateSimulationParameters(simRequest);
 				simulationParams.put(GLDAllConfigurationHandler.SIMULATIONID, simulationId);
 				simulationParams.put(GLDAllConfigurationHandler.DIRECTORY, tempDataPathDir.getAbsolutePath());
@@ -353,6 +358,12 @@ public class ProcessNewSimulationRequest {
 		Properties params = new Properties();
 
 		//TODO where to get feeder id?
+		// Validate model id (feeder/line name) is present; fail fast with clear message
+		if (requestSimulation == null || requestSimulation.power_system_config == null
+				|| requestSimulation.power_system_config.Line_name == null
+				|| requestSimulation.power_system_config.Line_name.trim().length() == 0) {
+			throw new IllegalArgumentException("Missing power_system_config.Line_name (model id) in simulation request");
+		}
 		params.put(GLDAllConfigurationHandler.MODELID, requestSimulation.power_system_config.Line_name);
 
 		ModelCreationConfig modelConfig = requestSimulation.getSimulation_config().model_creation_config;
@@ -394,13 +405,13 @@ public class ProcessNewSimulationRequest {
 		if(modelConfig.separated_loads_file!=null){
 			params.put(GLDAllConfigurationHandler.SEPARATED_LOADS_FILE, modelConfig.separated_loads_file);
 		} else {
-			 params.put(GLDAllConfigurationHandler.SEPARATED_LOADS_FILE, "");
-		}
-		return params;
-	}
-	
-	private List<String> getSeparatedLoadNames(String fileName) {
-		
+ 		 	 params.put(GLDAllConfigurationHandler.SEPARATED_LOADS_FILE, "");
+ 		}
+ 		return params;
+ 	}
+
+ private List<String> getSeparatedLoadNames(String fileName) {
+
 		List<String> loadNames = new ArrayList<String>();
 		boolean isHeader = true;
 		
